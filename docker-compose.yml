@@ -1,0 +1,19 @@
+services:
+  ftp:
+    image: fauria/vsftpd
+
+    container_name: colorsync-ftp
+
+    ports:
+      - "20:20"
+      - "21:21"
+
+    environment:
+      FTP_USER: colorsync
+      FTP_PASS: colorsync123
+      PASV_ADDRESS: 127.0.0.1
+      PASV_MIN_PORT: 21100
+      PASV_MAX_PORT: 21110
+    
+    volumes:
+      - ./ftp-data:/home/vsftpd

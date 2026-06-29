@@ -11,18 +11,37 @@ function App() {
   const [users, setUsers] = useState([]);
   const roomIdRef = useRef("");
   const dataChannelRef = useRef(null);
+  const drawingHistoryRef = useRef([]);
 
   // Fungsi pembantu untuk memproses data gambar yang masuk dari peer lain
   const handleIncomingDraw = (dataString) => {
     try {
       const data = JSON.parse(dataString);
       if (data.type === "draw") {
+
+        drawingHistoryRef.current.push({
+          x: data.x, y: data.y, color: data.color,
+        });
+
         const canvas = canvasRef.current;
         const ctx = canvas.getContext("2d");
+
         floodFill(ctx, data.x, data.y, data.color);
+        console.log("Remote Draw Applied");
       }
-    } catch {
-      console.error("Text Message", dataString);
+      if (
+        data.type === "test"
+      ) {
+  
+        console.log(
+          "Test Message:",
+          data.message
+        );
+  
+      }
+  
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -76,6 +95,23 @@ function App() {
       } catch (err) {
         console.error("ICE Error:", err);
       }
+    });
+
+    socket.on("history-requested", ({ requesterId}) => {
+      socket.emit("send-history", {
+        targetId: requesterId,
+        history: drawingHistoryRef.current,
+      });
+    });
+
+    socket.on("drawing-history", (history) => {
+      console.log("History received:", history.length);
+
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext("2d");
+      history.forEach((draw)=> {
+        floodFill(ctx, draw.x, draw.y, draw.color); 
+      });
     });
 
     // --- SETUP LISTENER WEBRTC PEER CONNECTION ---
@@ -149,6 +185,9 @@ function App() {
     
     // 1. Mewarnai kanvas lokal sendiri
     floodFill(ctx, x, y, rgbaColor);
+    drawingHistoryRef.current.push({
+      x,y,color: rgbaColor,
+    });
 
     // 2. Kirim koordinat & warna ke peer sebelah via WebRTC Data Channel jika terhubung
     if (dataChannelRef.current && dataChannelRef.current.readyState === "open") {
@@ -172,6 +211,31 @@ function App() {
     ctx.drawImage(originalImageRef.current, 0, 0, canvas.width, canvas.height);
   };
 
+  const saveCollaboration = async () => {
+    const canvas = canvasRef.current;
+    const image = canvas.toDataURL("image/png");
+  
+    try {
+      const response = await fetch("http://localhost:3001/api/save-room", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          roomId,
+          image,
+        }),
+      });
+  
+      const result = await response.json();
+      console.log(result);
+      alert("Berhasil disimpan!");
+    } catch (err) {
+      console.error(err);
+      alert("Gagal menyimpan");
+    }
+  };
+
   const saveCanvas = () => {
     const canvas = canvasRef.current;
     const image = canvas.toDataURL("image/png");
@@ -185,6 +249,10 @@ function App() {
   const joinRoom = () => {
     roomIdRef.current = roomId;
     socket.emit("joinRoom", roomId);
+
+    setTimeout(() => {
+      socket.emit("request-history", { roomId });
+    }, 1000);
   };
 
   // Fungsi membuat offer (Dijalankan oleh Pembuat Koneksi Pertama)
@@ -200,7 +268,7 @@ function App() {
 
     channel.onopen = () => console.log("Data Channel Open (Sender Side)!");
     channel.onmessage = (event) => {
-      console.log("Message:", event.data);
+      console.log("Received:", event.data);
       handleIncomingDraw(event.data);
     };
 
@@ -254,17 +322,33 @@ function App() {
         </button>
 
         <button
-          style={{ marginLeft: "5px" }}
-          onClick={() => {
-            if (dataChannelRef.current && dataChannelRef.current.readyState === "open") {
-              dataChannelRef.current.send("Hello dari Peer!");
-            } else {
-              alert("Belum terhubung dengan peer!");
-            }
-          }}
-        >
-          Send Test
-        </button>
+        onClick={() => {
+          console.log(
+            "Channel State:",
+            dataChannelRef.current?.readyState
+          );
+
+          if (
+            dataChannelRef.current?.readyState ===
+            "open"
+          ) {
+            dataChannelRef.current.send(
+              JSON.stringify({
+                type: "test",
+                message: "Hello Peer"
+              })
+            );
+          }
+        }}
+      >
+        Send Test
+      </button>
+
+      <button
+        onClick={saveCollaboration}
+      >
+        Save Collaboration
+      </button>
       </div>
 
       <p>Users in Room: {users.length}</p>
